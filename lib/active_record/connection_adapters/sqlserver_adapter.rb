@@ -147,7 +147,8 @@ module ActiveRecord
       def initialize(...)
         super
 
-        @config[:tds_version] = "7.3" unless @config[:tds_version]
+        # Microsoft Entra ID access tokens (federated authentication) need TDS 7.4.
+        @config[:tds_version] = (@config[:access_token] ? "7.4" : "7.3") unless @config[:tds_version]
         @config[:appname] = self.class.rails_application_name unless @config[:appname]
         @config[:login_timeout] = @config[:login_timeout].present? ? @config[:login_timeout].to_i : nil
         @config[:timeout] = @config[:timeout].present? ? @config[:timeout].to_i / 1000 : nil
@@ -396,6 +397,12 @@ module ActiveRecord
 
       def sqlserver_azure?
         !!(sqlserver_version =~ /Azure/i)
+      end
+
+      # Azure Synapse dedicated SQL pools and Microsoft Fabric Warehouse report
+      # themselves as "Microsoft Azure SQL Data Warehouse" and reject table hints.
+      def sqlserver_data_warehouse?
+        !!(sqlserver_version =~ /Azure SQL Data Warehouse/i)
       end
 
       def database_prefix_remote_server?
