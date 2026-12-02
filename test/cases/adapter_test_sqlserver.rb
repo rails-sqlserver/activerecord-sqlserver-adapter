@@ -128,6 +128,48 @@ class AdapterTestSQLServer < ActiveRecord::TestCase
     end
   end
 
+  describe "with a Microsoft Entra ID access token" do
+    let(:configuration) do
+      ActiveRecord::Base.configurations.configs_for(env_name: "arunit", name: "primary").configuration_hash.except(:tds_version)
+    end
+
+    it "defaults tds_version to 7.4" do
+      adapter = ActiveRecord::ConnectionAdapters::SQLServerAdapter.new(configuration.merge(access_token: "token"))
+      assert_equal "7.4", adapter.instance_variable_get(:@config)[:tds_version]
+    end
+
+    it "keeps the 7.3 default without one" do
+      adapter = ActiveRecord::ConnectionAdapters::SQLServerAdapter.new(configuration)
+      assert_equal "7.3", adapter.instance_variable_get(:@config)[:tds_version]
+    end
+
+    it "keeps an explicit tds_version" do
+      adapter = ActiveRecord::ConnectionAdapters::SQLServerAdapter.new(configuration.merge(access_token: "token", tds_version: "8.0"))
+      assert_equal "8.0", adapter.instance_variable_get(:@config)[:tds_version]
+    end
+  end
+
+  describe "on a data warehouse (Azure Synapse, Microsoft Fabric)" do
+    it "detects the warehouse from @@VERSION" do
+      connection.stub(:sqlserver_version, "Microsoft Azure SQL Data Warehouse - 10.0.20000.0") do
+        assert connection.sqlserver_data_warehouse?
+        assert connection.sqlserver_azure?
+      end
+      connection.stub(:sqlserver_version, "Microsoft SQL Azure (RTM) - 12.0.2000.8") do
+        assert_not connection.sqlserver_data_warehouse?
+      end
+    end
+
+    it "leaves out the NOLOCK table hint, which warehouses reject" do
+      connection.stub(:sqlserver_data_warehouse?, true) do
+        assert_no_match %r{NOLOCK}, connection.send(:data_source_sql, "accounts", type: "BASE TABLE")
+      end
+      connection.stub(:sqlserver_data_warehouse?, false) do
+        assert_match %r{WITH \(NOLOCK\)}, connection.send(:data_source_sql, "accounts", type: "BASE TABLE")
+      end
+    end
+  end
+
   it "test database exists returns false if database does not exist" do
     db_config = ActiveRecord::Base.configurations.configs_for(env_name: "arunit", name: "primary")
     configuration = db_config.configuration_hash.merge(database: "nonexistent_activerecord_unittest")
