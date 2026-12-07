@@ -193,27 +193,32 @@ module ActiveRecord
         end
         private :default_insert_value
 
-        # SQL Server refuses to truncate a table that a foreign key references, even with the
-        # constraint disabled. Delete the rows of such a table instead, and reseed its identity
-        # so that the next id is the seed again, as it would be after a truncate.
+        # SQL Server refuses to truncate a table that another table's foreign key references, even
+        # with the constraint disabled. Delete the rows of such a table instead, and reseed its
+        # identity so that the next id is the seed again, as it would be after a truncate. An
+        # identity that has never been used is left alone, since reseeding it would make the next
+        # id the reseed value itself rather than the value after it.
         def build_truncate_statements(table_names)
-          table_names.flat_map do |table_name|
-            quoted_table_name = quote_table_name(table_name)
-            object_name = quote(quoted_table_name)
+          object_names = table_names.map { |table_name| quote(quote_table_name(table_name)) }
+          values = object_names.each_with_index.map { |object_name, position| "(#{position}, #{object_name})" }
 
-            referenced, reseed_value = select_rows(<<~SQL.squish, "SCHEMA").first
-              SELECT
-                CASE WHEN EXISTS (SELECT 1 FROM sys.foreign_keys WHERE referenced_object_id = OBJECT_ID(#{object_name})) THEN 1 ELSE 0 END,
-                (SELECT CAST(seed_value AS bigint) - CAST(increment_value AS bigint) FROM sys.identity_columns WHERE object_id = OBJECT_ID(#{object_name}) AND last_value IS NOT NULL)
-            SQL
+          reseed_values = select_rows(<<~SQL.squish, "SCHEMA").to_h
+            SELECT t.position, CAST(ic.seed_value AS bigint) - CAST(ic.increment_value AS bigint)
+            FROM (VALUES #{values.join(", ")}) AS t (position, name)
+            LEFT JOIN sys.identity_columns AS ic ON ic.object_id = OBJECT_ID(t.name) AND ic.last_value IS NOT NULL
+            WHERE EXISTS (
+              SELECT 1 FROM sys.foreign_keys AS fk
+              WHERE fk.referenced_object_id = OBJECT_ID(t.name) AND fk.parent_object_id <> fk.referenced_object_id
+            )
+          SQL
 
-            if referenced == 1
-              statements = ["DELETE FROM #{quoted_table_name}"]
-              statements << "DBCC CHECKIDENT (#{object_name}, RESEED, #{reseed_value}) WITH NO_INFOMSGS" unless reseed_value.nil?
-              statements
-            else
-              build_truncate_statement(table_name)
-            end
+          table_names.each_with_index.flat_map do |table_name, position|
+            next build_truncate_statement(table_name) unless reseed_values.key?(position)
+
+            statements = ["DELETE FROM #{quote_table_name(table_name)}"]
+            reseed_value = reseed_values[position]
+            statements << "DBCC CHECKIDENT (#{object_names[position]}, RESEED, #{reseed_value}) WITH NO_INFOMSGS" if reseed_value
+            statements
           end
         end
         private :build_truncate_statements
