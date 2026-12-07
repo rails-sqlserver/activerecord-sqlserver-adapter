@@ -193,6 +193,31 @@ module ActiveRecord
         end
         private :default_insert_value
 
+        # SQL Server refuses to truncate a table that a foreign key references, even with the
+        # constraint disabled. Delete the rows of such a table instead, and reseed its identity
+        # so that the next id is the seed again, as it would be after a truncate.
+        def build_truncate_statements(table_names)
+          table_names.flat_map do |table_name|
+            quoted_table_name = quote_table_name(table_name)
+            object_name = quote(quoted_table_name)
+
+            referenced, reseed_value = select_rows(<<~SQL.squish, "SCHEMA").first
+              SELECT
+                CASE WHEN EXISTS (SELECT 1 FROM sys.foreign_keys WHERE referenced_object_id = OBJECT_ID(#{object_name})) THEN 1 ELSE 0 END,
+                (SELECT CAST(seed_value AS bigint) - CAST(increment_value AS bigint) FROM sys.identity_columns WHERE object_id = OBJECT_ID(#{object_name}) AND last_value IS NOT NULL)
+            SQL
+
+            if referenced == 1
+              statements = ["DELETE FROM #{quoted_table_name}"]
+              statements << "DBCC CHECKIDENT (#{object_name}, RESEED, #{reseed_value}) WITH NO_INFOMSGS" unless reseed_value.nil?
+              statements
+            else
+              build_truncate_statement(table_name)
+            end
+          end
+        end
+        private :build_truncate_statements
+
         def _exec_insert(intent, pk = nil, sequence_name = nil, returning: nil) # :nodoc:
           apply_returning_to!(intent, returning)
           intent.execute!
