@@ -156,64 +156,6 @@ module ActiveRecord
   end
 end
 
-module ActiveRecord
-  class AdapterTestWithoutTransaction < ActiveRecord::TestCase
-    # SQL Server does not allow truncation of tables that are referenced by foreign key
-    # constraints. So manually remove/add foreign keys in test.
-    coerce_tests! :test_truncate_tables
-    def test_truncate_tables_coerced
-      # Remove foreign key constraint to allow truncation.
-      @connection.remove_foreign_key :authors, :author_addresses
-
-      assert_operator Post.count, :>, 0
-      assert_operator Author.count, :>, 0
-      assert_operator AuthorAddress.count, :>, 0
-
-      @connection.truncate_tables("author_addresses", "authors", "posts")
-
-      assert_equal 0, Post.count
-      assert_equal 0, Author.count
-      assert_equal 0, AuthorAddress.count
-    ensure
-      reset_fixtures("posts", "authors", "author_addresses")
-
-      # Restore foreign key constraint.
-      @connection.add_foreign_key :authors, :author_addresses
-    end
-
-    # SQL Server does not allow truncation of tables that are referenced by foreign key
-    # constraints. So manually remove/add foreign keys in test.
-    coerce_tests! :test_truncate_tables_with_query_cache
-    def test_truncate_tables_with_query_cache_coerced
-      # Remove foreign key constraint to allow truncation.
-      @connection.remove_foreign_key :authors, :author_addresses
-
-      @connection.enable_query_cache!
-
-      assert_operator Post.count, :>, 0
-      assert_operator Author.count, :>, 0
-      assert_operator AuthorAddress.count, :>, 0
-
-      @connection.truncate_tables("author_addresses", "authors", "posts")
-
-      assert_equal 0, Post.count
-      assert_equal 0, Author.count
-      assert_equal 0, AuthorAddress.count
-    ensure
-      reset_fixtures("posts", "authors", "author_addresses")
-      @connection.disable_query_cache!
-
-      # Restore foreign key constraint.
-      @connection.add_foreign_key :authors, :author_addresses
-    end
-
-    # SQL Server does not allow truncation of tables that are referenced by foreign key
-    # constraints. As this test truncates all tables we would need to remove all foreign
-    # key constraints and then restore them afterwards to get this test to pass.
-    coerce_tests! :test_empty_all_tables, :test_empty_all_tables_with_query_cache
-  end
-end
-
 class AttributeMethodsTest < ActiveRecord::TestCase
   # Use IFF for boolean statement in SELECT
   coerce_tests! %r{typecast attribute from select to false}
@@ -2314,15 +2256,6 @@ class RelationMergingTest < ActiveRecord::TestCase
     assert_queries_match(/WHERE \(#{Regexp.escape(author_id)} IN \(@\d\)\)/) do
       assert_equal [david], only_david.merge(only_david)
     end
-  end
-end
-
-module ActiveRecord
-  class DatabaseTasksTruncateAllTest < ActiveRecord::TestCase
-    # SQL Server does not allow truncation of tables that are referenced by foreign key
-    # constraints. As this test truncates all tables we would need to remove all foreign
-    # key constraints and then restore them afterwards to get this test to pass.
-    coerce_tests! :test_truncate_tables
   end
 end
 
