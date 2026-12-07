@@ -64,6 +64,48 @@ class SpecificSchemaTestSQLServer < ActiveRecord::TestCase
     assert_equal "(NULL)", default.string_with_pretend_null_four
   end
 
+  it "reports expression defaults as default functions and literal defaults as values" do
+    connection = ActiveRecord::Base.lease_connection
+    connection.execute <<~SQL
+      CREATE TABLE [sst_expression_defaults] (
+        [today] date DEFAULT CONVERT(date, SYSUTCDATETIME()),
+        [sum] int DEFAULT ((1) + (2)),
+        [int_literal] int DEFAULT 42,
+        [decimal_literal] decimal(5, 2) DEFAULT -1.5,
+        [binary_literal] varbinary(10) DEFAULT 0x1A,
+        [string_literal] varchar(10) DEFAULT 'it''s',
+        [string_expression] varchar(10) DEFAULT 'a' + 'b',
+        [nstring_literal] nvarchar(10) DEFAULT N'it''s',
+        [nstring_expression] nvarchar(10) DEFAULT N'a' + N'b',
+        [paren_string_literal] varchar(10) DEFAULT '(a)(',
+        [null_literal] int DEFAULT NULL
+      )
+    SQL
+    columns = connection.columns("sst_expression_defaults").index_by(&:name)
+
+    assert_nil columns["today"].default
+    assert_equal "CONVERT([date],sysutcdatetime())", columns["today"].default_function
+    assert_nil columns["sum"].default
+    assert_equal "(1)+(2)", columns["sum"].default_function
+    assert_nil columns["string_expression"].default
+    assert_equal "'a'+'b'", columns["string_expression"].default_function
+    assert_nil columns["nstring_expression"].default
+    assert_equal "N'a'+N'b'", columns["nstring_expression"].default_function
+
+    assert_equal "42", columns["int_literal"].default
+    assert_equal "-1.5", columns["decimal_literal"].default
+    assert_equal "0x1A", columns["binary_literal"].default
+    assert_equal "it's", columns["string_literal"].default
+    assert_equal "it's", columns["nstring_literal"].default
+    assert_equal "(a)(", columns["paren_string_literal"].default
+    assert_nil columns["null_literal"].default
+    %w[int_literal decimal_literal binary_literal string_literal nstring_literal paren_string_literal null_literal].each do |name|
+      assert_nil columns[name].default_function, "#{name} should have no default function"
+    end
+  ensure
+    connection&.execute "DROP TABLE IF EXISTS [sst_expression_defaults]"
+  end
+
   it "default objects work" do
     obj = SSTestObjectDefault.create! name: "MetaSkills"
     _(obj.date).must_be_nil "since this is set on insert"

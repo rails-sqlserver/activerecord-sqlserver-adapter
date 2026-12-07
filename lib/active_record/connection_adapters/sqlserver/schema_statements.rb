@@ -696,23 +696,44 @@ module ActiveRecord
           when /\A\((\w+\(\))\)\Z/
             default_function = Regexp.last_match[1]
             [nil, default_function]
-          when /\A\(N'(.*)'\)\Z/m
-            string_literal = SQLServer::Utils.unquote_string(Regexp.last_match[1])
-            [string_literal, nil]
           when /CREATE DEFAULT/mi
             [nil, nil]
-          when /\A\(NULL\)\Z/i
-            [nil, nil]
           else
-            value = default.match(/\A\((.*)\)\Z/m)[1]
-            if value.start_with?("(") && value.end_with?(")")
-              value = value[1..-2]
+            value = unwrap_default_parentheses(default)
+
+            case value
+            when /\ANULL\z/i
+              [nil, nil]
+            when /\AN?'((?:[^']|'')*)'\z/m
+              [SQLServer::Utils.unquote_string(Regexp.last_match[1]), nil]
+            when /\A[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?\z/i, /\A0x\h*\z/i
+              [value, nil]
+            else
+              # Any other default is an expression, such as CONVERT([date],sysutcdatetime()).
+              [nil, value]
             end
-            if value.start_with?("'") && value.end_with?("'")
-              value = value[1..-2]
-            end
-            [value, nil]
           end
+        end
+
+        # Removes every pair of parentheses that wraps the whole default definition,
+        # so "((1))" becomes "1" while "((1)+(2))" becomes "(1)+(2)".
+        def unwrap_default_parentheses(definition)
+          value = definition
+          while value.start_with?("(") && value.end_with?(")") && balanced_parentheses?(value[1..-2])
+            value = value[1..-2]
+          end
+          value
+        end
+
+        # Parentheses inside string literals are not counted.
+        def balanced_parentheses?(sql)
+          depth = 0
+          sql.gsub(/'(?:[^']|'')*'/, "").each_char do |char|
+            depth += 1 if char == "("
+            depth -= 1 if char == ")"
+            return false if depth.negative?
+          end
+          depth.zero?
         end
 
         def column_type(ci:)
