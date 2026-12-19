@@ -51,6 +51,11 @@ module ActiveRecord
           else
             o.instance_variable_set :@as, nil
             o.instance_variable_set :@if_not_exists, false
+
+            if o.temporary
+              o.instance_variable_set :@name, "##{o.name}"
+            end
+
             sql = super
           end
 
@@ -61,6 +66,10 @@ module ActiveRecord
           end
 
           sql
+        end
+
+        def table_modifier_in_create(o)
+          ""
         end
 
         def visit_CreateIndexDefinition(o)
