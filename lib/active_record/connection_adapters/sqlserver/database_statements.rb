@@ -193,6 +193,36 @@ module ActiveRecord
         end
         private :default_insert_value
 
+        # SQL Server refuses to truncate a table that another table's foreign key references, even
+        # with the constraint disabled. Delete the rows of such a table instead, and reseed its
+        # identity so that the next id is the seed again, as it would be after a truncate. An
+        # identity that has never been used is left alone, since reseeding it would make the next
+        # id the reseed value itself rather than the value after it.
+        def build_truncate_statements(table_names)
+          object_names = table_names.map { |table_name| quote(quote_table_name(table_name)) }
+          values = object_names.each_with_index.map { |object_name, position| "(#{position}, #{object_name})" }
+
+          reseed_values = select_rows(<<~SQL.squish, "SCHEMA").to_h
+            SELECT t.position, CAST(ic.seed_value AS bigint) - CAST(ic.increment_value AS bigint)
+            FROM (VALUES #{values.join(", ")}) AS t (position, name)
+            LEFT JOIN sys.identity_columns AS ic ON ic.object_id = OBJECT_ID(t.name) AND ic.last_value IS NOT NULL
+            WHERE EXISTS (
+              SELECT 1 FROM sys.foreign_keys AS fk
+              WHERE fk.referenced_object_id = OBJECT_ID(t.name) AND fk.parent_object_id <> fk.referenced_object_id
+            )
+          SQL
+
+          table_names.each_with_index.flat_map do |table_name, position|
+            next build_truncate_statement(table_name) unless reseed_values.key?(position)
+
+            statements = ["DELETE FROM #{quote_table_name(table_name)}"]
+            reseed_value = reseed_values[position]
+            statements << "DBCC CHECKIDENT (#{object_names[position]}, RESEED, #{reseed_value}) WITH NO_INFOMSGS" if reseed_value
+            statements
+          end
+        end
+        private :build_truncate_statements
+
         def _exec_insert(intent, pk = nil, sequence_name = nil, returning: nil) # :nodoc:
           apply_returning_to!(intent, returning)
           intent.execute!
