@@ -287,6 +287,20 @@ ActiveRecord::Schema.define do
     SELECT pk_col_one AS id_source, event_name FROM INSERTED
   SQL
 
+  execute "IF EXISTS(SELECT * FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = 'sst_table_with_result_set_trigger') DROP TABLE sst_table_with_result_set_trigger"
+  execute <<-SQL
+    CREATE TABLE sst_table_with_result_set_trigger(
+      id bigint IDENTITY NOT NULL PRIMARY KEY,
+      event_name nvarchar(255)
+    )
+  SQL
+  execute <<-SQL
+    CREATE TRIGGER sst_table_with_result_set_trigger_t ON sst_table_with_result_set_trigger
+    FOR INSERT
+    AS
+    SELECT CAST(999 AS bigint) AS trigger_result
+  SQL
+
   # Another schema.
 
   create_table :sst_schema_columns, force: true do |t|

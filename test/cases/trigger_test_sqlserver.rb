@@ -48,4 +48,17 @@ class SQLServerTriggerTest < ActiveRecord::TestCase
     _(obj.pk_col_two).must_equal 123
     _(obj.pk_col_one.to_s).must_equal SSTestTriggerHistory.first.id_source
   end
+
+  it "can insert into a table with a trigger that returns a result set - with output inserted disabled" do
+    obj = with_use_output_inserted_disabled { SSTestTriggerResultSet.create! event_name: "test trigger" }
+    _(obj.id).must_equal SSTestTriggerResultSet.last.id
+    _(obj.event_name).must_equal "test trigger"
+  end
+
+  it "can insert into a table with a trigger that returns a result set - with a true setting for table name" do
+    exclude_output_inserted_table_names["sst_table_with_result_set_trigger"] = true
+    obj = SSTestTriggerResultSet.create! event_name: "test trigger"
+    _(obj.id).must_equal SSTestTriggerResultSet.last.id
+    _(obj.event_name).must_equal "test trigger"
+  end
 end
