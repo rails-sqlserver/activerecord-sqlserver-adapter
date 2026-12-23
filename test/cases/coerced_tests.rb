@@ -3078,3 +3078,21 @@ class ActiveRecord::LoadAsyncMultiThreadPoolExecutorTest < ActiveRecord::TestCas
     assert events.none? { |event| event.payload[:async] }
   end
 end
+
+class NumericalityValidationTest < ActiveRecord::TestCase
+  # Default decimal is precision 18 and scale 0.
+  coerce_tests! :test_no_column_precision
+  def test_no_column_precision_coerced
+    model_class.validates_numericality_of(
+      :decimal_number, equal_to: 1_000_000_000.123454
+    )
+
+    subject = model_class.new(decimal_number: 1_000_000_000.1234545)
+
+    # In MSSQL adapter, if the precision is omitted, the default is 18, and the scale
+    # is 0, so the value is implicitly truncated to an integer.
+    # https://learn.microsoft.com/en-us/sql/t-sql/data-types/decimal-and-numeric-transact-sql?view=sql-server-ver17
+    assert_equal BigDecimal("1_000_000_000"), subject.decimal_number
+    assert_not_predicate subject, :valid?
+  end
+end

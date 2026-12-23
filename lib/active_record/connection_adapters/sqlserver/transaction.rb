@@ -29,7 +29,7 @@ module ActiveRecord
     module SQLServerRealTransaction
       attr_reader :starting_isolation_level
 
-      def initialize(connection, isolation: nil, joinable: true, run_commit_callbacks: false)
+      def initialize(connection, isolation: nil, joinable: true, run_commit_callbacks: false, instrument: true)
         @connection = connection
         @starting_isolation_level = current_isolation_level if isolation
         super
