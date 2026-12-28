@@ -605,7 +605,7 @@ module ActiveRecord
           sql += "  WHEN #{table_schema} = 'dbo' THEN #{table_name}"
           sql += "  ELSE CONCAT(#{table_schema}, '.', #{table_name})"
           sql += " END"
-          sql += " FROM #{database}INFORMATION_SCHEMA.TABLES WITH (NOLOCK)"
+          sql += " FROM #{database}INFORMATION_SCHEMA.TABLES#{nolock_hint}"
           sql += " WHERE TABLE_CATALOG = #{table_catalog}"
           sql += " AND TABLE_SCHEMA = #{quote(scope[:schema])}" if scope[:schema]
           sql += " AND TABLE_NAME = #{quote(scope[:name])}" if scope[:name]
@@ -949,6 +949,11 @@ module ActiveRecord
           view_info.present? ? get_table_name(view_info["VIEW_DEFINITION"]) : table_name
         end
 
+        # Table hints are rejected by Azure Synapse and Microsoft Fabric warehouses.
+        def nolock_hint
+          sqlserver_data_warehouse? ? "" : " WITH (NOLOCK)"
+        end
+
         def view_information(table_name)
           @view_information ||= {}
 
@@ -956,7 +961,7 @@ module ActiveRecord
             identifier = SQLServer::Utils.extract_identifiers(table_name)
             information_query_table = identifier.database.present? ? "[#{identifier.database}].[INFORMATION_SCHEMA].[VIEWS]" : "[INFORMATION_SCHEMA].[VIEWS]"
 
-            view_info = select_one("SELECT * FROM #{information_query_table} WITH (NOLOCK) WHERE TABLE_NAME = #{quote(identifier.object)}", "SCHEMA").to_h
+            view_info = select_one("SELECT * FROM #{information_query_table}#{nolock_hint} WHERE TABLE_NAME = #{quote(identifier.object)}", "SCHEMA").to_h
 
             if view_info.present?
               if view_info["VIEW_DEFINITION"].blank? || view_info["VIEW_DEFINITION"].length == 4000
