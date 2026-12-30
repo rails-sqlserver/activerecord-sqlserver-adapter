@@ -15,3 +15,7 @@ end
 class SSTestTriggerCompositePkWithDefferentDataType < ActiveRecord::Base
   self.table_name = "sst_table_with_composite_pk_trigger_with_different_data_type"
 end
+
+class SSTestTriggerResultSet < ActiveRecord::Base
+  self.table_name = "sst_table_with_result_set_trigger"
+end

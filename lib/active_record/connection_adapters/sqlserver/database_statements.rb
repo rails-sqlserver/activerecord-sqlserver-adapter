@@ -585,7 +585,13 @@ module ActiveRecord
 
           if options[:ar_result]
             columns = handle.fields
-            columns = columns.last if columns.any? && columns.all? { |e| e.is_a?(Array) } # If query returns multiple result sets, only return the columns of the last one.
+
+            # If query returns multiple result sets (e.g. a trigger that selects data), only return the last one.
+            if columns.any? && columns.all? { |e| e.is_a?(Array) }
+              columns = columns.last
+              results = results.last
+            end
+
             columns = columns.map(&:downcase) if lowercase_schema_reflection
 
             ActiveRecord::Result.new(columns, results, affected_rows: handle.affected_rows)
