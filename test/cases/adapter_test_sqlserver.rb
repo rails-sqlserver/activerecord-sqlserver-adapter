@@ -41,12 +41,38 @@ class AdapterTestSQLServer < ActiveRecord::TestCase
     assert_raise(ActiveRecord::StatementInvalid) { Topic.lease_connection.update("UPDATE XXX") }
   end
 
-  it "translates a dead DBPROCESS TinyTds error into a connection not established error" do
-    exception = TinyTds::Error.new("DBPROCESS is dead or not enabled")
+  it "translates a dead DBPROCESS driver error into a connection not established error" do
+    error_class = defined?(PureTds::Error) ? PureTds::Error : TinyTds::Error
+    exception = error_class.new("DBPROCESS is dead or not enabled")
     translated = connection.send(
       :translate_exception, exception, message: exception.message, sql: "SELECT 1", binds: []
     )
     assert_kind_of ActiveRecord::ConnectionNotEstablished, translated
+  end
+
+  it "translates a PureTds::ConnectionError into a connection not established error" do
+    skip "PureTds is not loaded" unless defined?(PureTds::ConnectionError)
+
+    exception = PureTds::ConnectionError.new("TLS read failed: unexpected eof")
+    translated = connection.send(
+      :translate_exception, exception, message: exception.message, sql: "SELECT 1", binds: []
+    )
+    assert_kind_of ActiveRecord::ConnectionNotEstablished, translated
+  end
+
+  it "translates a LOGIN7 cannot open database error into a no database error" do
+    error_class = defined?(PureTds::Error) ? PureTds::Error : TinyTds::Error
+    exception = error_class.new('Cannot open database "nonexistent_db" requested by the login. The login failed.')
+    translated = connection.send(
+      :translate_exception, exception, message: exception.message, sql: "SELECT 1", binds: []
+    )
+    assert_kind_of ActiveRecord::NoDatabaseError, translated
+  end
+
+  it "rejects an unknown tds_driver option" do
+    assert_raise(ArgumentError) do
+      ActiveRecord::ConnectionAdapters::SQLServerAdapter.client_class_for(tds_driver: :unknown_driver)
+    end
   end
 
   it "is has our adapter_name" do
