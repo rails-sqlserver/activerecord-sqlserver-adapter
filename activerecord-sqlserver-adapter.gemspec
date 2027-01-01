@@ -27,5 +27,5 @@ Gem::Specification.new do |spec|
   spec.require_paths = ["lib"]
 
   spec.add_dependency "activerecord", "~> 8.2.0.alpha"
-  spec.add_dependency "tiny_tds", "~> 3.0"
+  spec.add_dependency "pure_tds", "~> 0.1", ">= 0.1.1"
 end

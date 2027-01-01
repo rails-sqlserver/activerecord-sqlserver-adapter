@@ -1250,7 +1250,7 @@ module ActiveRecord
           @connection.add_foreign_key :astronauts, :rockets
         end
 
-        assert_match(/TinyTds::Error: There is already an object named '.*' in the database/, error.message)
+        assert_match(/(?:PureTds|TinyTds)::Error: There is already an object named '.*' in the database/, error.message)
       end
     end
   end

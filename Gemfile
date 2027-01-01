@@ -48,7 +48,6 @@ else
   gem "rails", github: "rails/rails", tag: "v#{version}"
 end
 
-# rubocop:disable Bundler/DuplicatedGem
 group :tinytds do
   if ENV["TINYTDS_SOURCE"]
     gem "tiny_tds", path: ENV["TINYTDS_SOURCE"]
@@ -58,7 +57,6 @@ group :tinytds do
     gem "tiny_tds"
   end
 end
-# rubocop:enable Bundler/DuplicatedGem
 
 group :development do
   gem "minitest-spec-rails"

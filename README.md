@@ -34,9 +34,9 @@ See [Rubygems](https://rubygems.org/gems/activerecord-sqlserver-adapter/versions
 
 #### Native Data Type Support
 
-We support every data type supported by FreeTDS. All simplified Rails types in migrations will correspond to a matching SQL Server national (unicode) data type. Always check the `NATIVE_DATABASE_TYPES` [(here)](https://github.com/rails-sqlserver/activerecord-sqlserver-adapter/blob/master/lib/active_record/connection_adapters/sqlserver_adapter.rb) for an updated list.
+We support all SQL Server 2012+ data types. All simplified Rails types in migrations will correspond to a matching SQL Server national (unicode) data type. Always check the `NATIVE_DATABASE_TYPES` [(here)](https://github.com/rails-sqlserver/activerecord-sqlserver-adapter/blob/main/lib/active_record/connection_adapters/sqlserver_adapter.rb) for an updated list.
 
-The following types (`date`, `datetime2`, `datetimeoffset`, `time`) all require TDS version `7.3` with TinyTDS. We recommend using FreeTDS 1.0 or higher which default to using `TDSVER` to `7.3`. The adapter also sets TinyTDS's `tds_version` to this as well if non is specified.
+By default, the adapter uses [PureTds](https://github.com/seamusabshere/pure_tds) (defaulting to TDS `7.4`, with `7.3` and `8.0` strict TLS also supported) and requires no native C extensions or FreeTDS installation. If you configure `tds_driver: :tiny_tds`, the adapter defaults `tds_version` to `7.3` (FreeTDS 1.0 or higher recommended).
 
 The adapter supports ActiveRecord's `datetime_with_precision` setting. This means that passing `:precision` to a datetime column is supported.
 
@@ -119,7 +119,7 @@ ActiveRecord::ConnectionAdapters::SQLServerAdapter.prepend(
 
 #### Configure Application Name
 
-TinyTDS supports an application name when it logs into SQL Server. This can be used to identify the connection in SQL Server's activity monitor. By default it will use the `appname` from your database.yml file or your Rails::Application name.
+Both `PureTds` and `TinyTds` support an application name when logging into SQL Server. This can be used to identify the connection in SQL Server's activity monitor. By default it will use the `appname` from your database.yml file or your Rails::Application name.
 
 Below shows how you might use the database.yml file to use the process ID in your application name.
 
@@ -234,11 +234,28 @@ development:
 
 ## Installation
 
-The adapter has no strict gem dependencies outside of `ActiveRecord` and
-[TinyTDS](https://github.com/rails-sqlserver/tiny_tds).
+The adapter depends only on `ActiveRecord` and [PureTds](https://github.com/seamusabshere/pure_tds), a pure-Ruby `[MS-TDS]` 7.3/7.4/8.0 client that requires no C compilation or FreeTDS libraries.
 
 ```ruby
 gem 'activerecord-sqlserver-adapter'
+```
+
+### Optional: Using TinyTDS (FreeTDS)
+
+If you need native FreeTDS features such as Kerberos/GSSAPI integrated authentication, add [TinyTDS](https://github.com/rails-sqlserver/tiny_tds) to your `Gemfile` and set `tds_driver: tiny_tds` in `config/database.yml`:
+
+```ruby
+gem 'activerecord-sqlserver-adapter'
+gem 'tiny_tds', '~> 3.0'
+```
+
+```yaml
+development:
+  adapter: sqlserver
+  tds_driver: tiny_tds
+  host: 'localhost'
+  port: 1433
+  database: my_app_development
 ```
 
 ## Reporting an Issue

@@ -1,6 +1,10 @@
 # frozen_string_literal: true
 
-require "tiny_tds"
+begin
+  require "pure_tds"
+rescue LoadError
+  require "tiny_tds"
+end
 require "base64"
 require "active_record"
 require "active_record/connection_adapters/statement_pool"
@@ -120,13 +124,35 @@ module ActiveRecord
         end
 
         def new_client(config)
-          TinyTds::Client.new(config)
-        rescue TinyTds::Error => error
-          if /database .* does not exist/i.match?(error.message)
+          client_class_for(config).new(normalize_client_config(config))
+        rescue *driver_errors => error
+          if /database .* does not exist|Cannot open database .* requested by the login/i.match?(error.message)
             raise ActiveRecord::NoDatabaseError
           else
             raise
           end
+        end
+
+        def client_class_for(config)
+          case config[:tds_driver].presence&.to_sym
+          when nil
+            defined?(PureTds::Client) ? PureTds::Client : TinyTds::Client
+          when :pure_tds
+            require "pure_tds" unless defined?(PureTds::Client)
+            PureTds::Client
+          when :tiny_tds
+            require "tiny_tds" unless defined?(TinyTds::Client)
+            TinyTds::Client
+          else
+            raise ArgumentError, "Unknown tds_driver #{config[:tds_driver].inspect} (expected :pure_tds or :tiny_tds)"
+          end
+        end
+
+        def driver_errors
+          [
+            *(PureTds::Error if defined?(PureTds::Error)),
+            *(TinyTds::Error if defined?(TinyTds::Error))
+          ]
         end
 
         def rails_application_name
@@ -142,12 +168,42 @@ module ActiveRecord
         def ractor_connection_proxy_class # :nodoc:
           RactorConnectionHandler::SQLServerProxyAdapter
         end
+
+        private
+
+        def normalize_client_config(configuration_hash)
+          client_configuration_hash = configuration_hash.except(:tds_driver)
+          if client_configuration_hash.key?(:encrypt)
+            case client_configuration_hash[:encrypt]
+            when nil, ""
+              client_configuration_hash.delete(:encrypt)
+            when "true"
+              client_configuration_hash[:encrypt] = true
+            when "false"
+              client_configuration_hash[:encrypt] = false
+            when "optional", "required", "strict"
+              client_configuration_hash[:encrypt] = client_configuration_hash[:encrypt].to_sym
+            end
+          end
+          [:verify_certificate, :trust_server_certificate].each do |boolean_key|
+            next unless client_configuration_hash.key?(boolean_key)
+
+            if client_configuration_hash[boolean_key].nil? || client_configuration_hash[boolean_key] == ""
+              client_configuration_hash.delete(boolean_key)
+            else
+              client_configuration_hash[boolean_key] = ActiveModel::Type::Boolean.new.cast(client_configuration_hash[boolean_key])
+            end
+          end
+          client_configuration_hash
+        end
       end
 
       def initialize(...)
         super
 
-        @config[:tds_version] = "7.3" unless @config[:tds_version]
+        unless @config[:tds_version]
+          @config[:tds_version] = (@config[:tds_driver].presence&.to_sym == :tiny_tds || !defined?(PureTds::Client)) ? "7.3" : "7.4"
+        end
         @config[:appname] = self.class.rails_application_name unless @config[:appname]
         @config[:login_timeout] = @config[:login_timeout].present? ? @config[:login_timeout].to_i : nil
         @config[:timeout] = @config[:timeout].present? ? @config[:timeout].to_i / 1000 : nil
@@ -521,6 +577,10 @@ module ActiveRecord
       end
 
       def translate_exception(exception, message:, sql:, binds:)
+        if defined?(PureTds::ConnectionError) && exception.is_a?(PureTds::ConnectionError)
+          return ConnectionNotEstablished.new(message, connection_pool: @pool)
+        end
+
         case message
         when /(SQL Server client is not connected)|(failed to execute statement)|(failed dbsqlsend)|(DBPROCESS is dead or not enabled)|(closed connection)/i
           ConnectionNotEstablished.new(message, connection_pool: @pool)
@@ -530,7 +590,7 @@ module ActiveRecord
           InvalidForeignKey.new(message, sql: sql, binds: binds, connection_pool: @pool)
         when /has been chosen as the deadlock victim/i
           DeadlockVictim.new(message, sql: sql, binds: binds, connection_pool: @pool)
-        when /database .* does not exist/i
+        when /database .* does not exist|Cannot open database .* requested by the login/i
           NoDatabaseError.new(message, connection_pool: @pool)
         when /data would be truncated/
           ValueTooLong.new(message, sql: sql, binds: binds, connection_pool: @pool)
@@ -552,9 +612,7 @@ module ActiveRecord
       # === SQLServer Specific (Connection Management) ================ #
 
       def connection_errors
-        @raw_connection_errors ||= [].tap do |errors|
-          errors << TinyTds::Error if defined?(TinyTds::Error)
-        end
+        self.class.driver_errors
       end
 
       def initialize_dateformatter
